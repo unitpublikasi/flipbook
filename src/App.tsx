@@ -18,6 +18,7 @@ import { PublicReaderPage } from './pages/PublicReaderPage';
 function AppRouter() {
   const pathname = useLocationPath();
   const isEmbed = pathname.startsWith('/embed/');
+  const hideSiteNavbar = isEmbed || pathname.startsWith('/b/');
 
   let pageContent: React.ReactNode = <HomePage />;
 
@@ -48,7 +49,7 @@ function AppRouter() {
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900">
-      {!isEmbed && <Navbar currentPath={pathname} />}
+      {!hideSiteNavbar && <Navbar currentPath={pathname} />}
       <main>{pageContent}</main>
     </div>
   );

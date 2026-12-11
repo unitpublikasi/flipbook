@@ -14,7 +14,7 @@ interface PublicReaderPageProps {
 }
 
 export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPageProps) {
-  const { user, token } = useAuth();
+  const { token } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -181,9 +181,28 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
     }
   };
 
+  const handleDownloadOriginal = async () => {
+    if (!flipbook) return;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (unlockToken) headers['X-Unlock-Token'] = unlockToken;
+
+    const res = await fetch(`/api/b/${encodeURIComponent(slug)}/pdf`, { headers });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${flipbook.slug || 'dokumen'}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   if (loading) {
     return (
-      <div className="flex h-[calc(100vh-4rem)] items-center justify-center bg-neutral-900 text-white">
+      <div className="flex h-dvh w-screen items-center justify-center bg-neutral-900 text-white">
         <div className="text-center">
           <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-white/20 border-t-white" />
           <p className="mt-3 text-sm text-neutral-300">Memuat dokumen flipbook...</p>
@@ -194,7 +213,7 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
 
   if (errorMsg) {
     return (
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col items-center justify-center px-4 text-center">
+      <div className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center px-4 text-center">
         <div className="w-full rounded-xl border border-neutral-200 bg-white p-8">
           <h1 className="font-display text-xl font-semibold text-neutral-900">Flipbook Tidak Dapat Dibuka</h1>
           <p className="mt-2 text-sm text-neutral-600">{errorMsg}</p>
@@ -214,7 +233,7 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
 
   if (locked && flipbook) {
     return (
-      <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-neutral-900 px-4 py-12">
+      <div className="flex min-h-dvh items-center justify-center bg-neutral-900 px-4 py-12">
         <form
           onSubmit={handleUnlock}
           className="w-full max-w-sm rounded-xl border border-neutral-200 bg-white p-6 text-neutral-900 shadow-2xl"
@@ -257,27 +276,6 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
 
   if (!pdfDoc || !flipbook) return null;
 
-  const isOwner = Boolean(user && user.id === flipbook.pemilik_id);
-
-  const handleDownloadOriginal = async () => {
-    if (!flipbook) return;
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    if (unlockToken) headers['X-Unlock-Token'] = unlockToken;
-
-    const res = await fetch(`/api/b/${encodeURIComponent(slug)}/pdf`, { headers });
-    if (!res.ok) return;
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${flipbook.slug || 'dokumen'}.pdf`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
-
   return (
     <>
       <FlipbookViewer
@@ -288,9 +286,8 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
         theme={flipbook.tema}
         hotspots={hotspots}
         embedMode={embedMode}
+        fullPage
         onPageChange={recordPageView}
-        onBack={!embedMode ? () => navigate('/') : undefined}
-        onEdit={isOwner && !embedMode ? () => navigate(`/edit/${flipbook.id}`) : undefined}
         onShare={!embedMode ? () => setShareOpen(true) : undefined}
         onReport={!embedMode ? () => setReportOpen(true) : undefined}
         onDownload={handleDownloadOriginal}

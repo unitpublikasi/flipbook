@@ -35,6 +35,7 @@ interface FlipbookViewerProps {
   theme?: FlipbookTheme;
   hotspots?: Hotspot[];
   embedMode?: boolean;
+  fullPage?: boolean;
   onPageChange?: (pageNumber: number) => void;
   onSaveAndShare?: () => void;
   onEdit?: () => void;
@@ -52,6 +53,7 @@ export function FlipbookViewer({
   theme = DEFAULT_THEME,
   hotspots = [],
   embedMode = false,
+  fullPage = false,
   onPageChange,
   onSaveAndShare,
   onEdit,
@@ -60,6 +62,7 @@ export function FlipbookViewer({
   onBack,
   onDownload,
 }: FlipbookViewerProps) {
+  const isFullPage = Boolean(fullPage || embedMode);
   const numPages = pdfDoc.numPages;
 
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -69,6 +72,9 @@ export function FlipbookViewer({
 
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  );
+  const [viewportHeight, setViewportHeight] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerHeight : 800,
   );
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [jumpInput, setJumpInput] = useState<string>('1');
@@ -101,6 +107,7 @@ export function FlipbookViewer({
   useEffect(() => {
     const checkViewport = () => {
       setIsMobile(window.innerWidth < 768);
+      setViewportHeight(window.innerHeight);
     };
     window.addEventListener('resize', checkViewport);
     return () => window.removeEventListener('resize', checkViewport);
@@ -222,7 +229,7 @@ export function FlipbookViewer({
 
     // Calculate balanced base book page dimensions based on PDF's actual aspect ratio
     const ratio = pageWidth > 0 && pageHeight > 0 ? pageWidth / pageHeight : 0.707;
-    const baseHeight = isMobile ? 540 : 620;
+    const baseHeight = isMobile ? 600 : 760;
     const baseWidth = Math.round(baseHeight * ratio);
 
     const singlePageOnly = isMobile || numPages === 1;
@@ -232,9 +239,9 @@ export function FlipbookViewer({
       height: baseHeight,
       size: 'stretch',
       minWidth: 220,
-      maxWidth: singlePageOnly ? 760 : 680,
+      maxWidth: singlePageOnly ? 1050 : 960,
       minHeight: 280,
-      maxHeight: 920,
+      maxHeight: 1300,
       drawShadow: true,
       flippingTime: 600,
       usePortrait: singlePageOnly,
@@ -380,102 +387,125 @@ export function FlipbookViewer({
   };
 
   const activeEmbedUrl = activeYouTubeUrl ? getYouTubeEmbedUrl(activeYouTubeUrl) : null;
+  const pageRatio = pageWidth > 0 && pageHeight > 0 ? pageWidth / pageHeight : 0.707;
+  const singlePageMode = isMobile || numPages === 1;
+  const chromeHeight = isFullPage || isFullscreen ? 72 : 144;
+  const availHeight = Math.max(320, viewportHeight - chromeHeight);
+  const optimalStageWidth = Math.round(availHeight * pageRatio * (singlePageMode ? 1 : 2));
 
   return (
     <div
       ref={wrapperRef}
       style={stageStyle}
       className={`relative flex flex-col overflow-hidden ${
-        embedMode || isFullscreen ? 'h-screen w-screen' : 'h-[calc(100vh-4rem)] min-h-[580px] w-full'
+        isFullPage || isFullscreen ? 'h-dvh w-screen' : 'h-[calc(100vh-4rem)] min-h-[580px] w-full'
       }`}
     >
-      {/* Top Reader Bar */}
-      <div
-        className={`relative z-20 flex h-14 items-center justify-between gap-4 border-b px-3 sm:px-5 ${
-          isLightStage && !hasBgImage
-            ? 'border-neutral-200/90 bg-white/90 text-neutral-900 backdrop-blur-sm'
-            : 'border-white/10 bg-black/40 text-white backdrop-blur-md'
-        }`}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          {onBack && !embedMode && (
-            <button
-              type="button"
-              onClick={onBack}
-              className={`inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                isLightStage && !hasBgImage ? 'hover:bg-neutral-100 text-neutral-700' : 'hover:bg-white/10 text-neutral-200'
-              }`}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Kembali</span>
-            </button>
-          )}
-          {theme.logoUrl && (isSafeHttpUrl(theme.logoUrl) || theme.logoUrl.startsWith('/api/assets/')) && (
-            <img
-              src={theme.logoUrl}
-              alt="Logo penerbit"
-              className="h-7 w-auto max-w-[110px] rounded object-contain shrink-0"
-              referrerPolicy="no-referrer"
-            />
-          )}
-          <h1 className="truncate text-sm font-semibold sm:text-base">{judul}</h1>
-        </div>
+      {/* Top Reader Bar (hidden in fullPage / embed mode so book starts full-screen from page 1) */}
+      {!isFullPage && (
+        <div
+          className={`relative z-20 flex h-14 items-center justify-between gap-4 border-b px-3 sm:px-5 ${
+            isLightStage && !hasBgImage
+              ? 'border-neutral-200/90 bg-white/90 text-neutral-900 backdrop-blur-sm'
+              : 'border-white/10 bg-black/40 text-white backdrop-blur-md'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className={`inline-flex h-9 items-center gap-1 rounded-lg px-2.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isLightStage && !hasBgImage ? 'hover:bg-neutral-100 text-neutral-700' : 'hover:bg-white/10 text-neutral-200'
+                }`}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span className="hidden sm:inline">Kembali</span>
+              </button>
+            )}
+            {theme.logoUrl && (isSafeHttpUrl(theme.logoUrl) || theme.logoUrl.startsWith('/api/assets/')) && (
+              <img
+                src={theme.logoUrl}
+                alt="Logo penerbit"
+                className="h-7 w-auto max-w-[110px] rounded object-contain shrink-0"
+                referrerPolicy="no-referrer"
+              />
+            )}
+            <h1 className="truncate text-sm font-semibold sm:text-base">{judul}</h1>
+          </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {onSaveAndShare && (
-            <button
-              type="button"
-              onClick={onSaveAndShare}
-              style={{ backgroundColor: accentColor }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>Simpan &amp; Bagikan</span>
-            </button>
-          )}
-          {onEdit && (
-            <button
-              type="button"
-              onClick={onEdit}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                isLightStage && !hasBgImage
-                  ? 'border-neutral-300 text-neutral-800 hover:bg-neutral-100'
-                  : 'border-white/20 text-white hover:bg-white/10'
-              }`}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Sesuaikan Tema</span>
-            </button>
-          )}
-          {onShare && (
-            <button
-              type="button"
-              onClick={onShare}
-              style={{ backgroundColor: accentColor }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Bagikan</span>
-            </button>
-          )}
-          {onReport && !embedMode && (
-            <button
-              type="button"
-              onClick={onReport}
-              title="Laporkan konten"
-              aria-label="Laporkan konten"
-              className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
-                isLightStage && !hasBgImage ? 'text-neutral-500 hover:bg-neutral-100' : 'text-neutral-300 hover:bg-white/10'
-              }`}
-            >
-              <Flag className="h-4 w-4" />
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {onSaveAndShare && (
+              <button
+                type="button"
+                onClick={onSaveAndShare}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Simpan &amp; Bagikan</span>
+              </button>
+            )}
+            {onEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isLightStage && !hasBgImage
+                    ? 'border-neutral-300 text-neutral-800 hover:bg-neutral-100'
+                    : 'border-white/20 text-white hover:bg-white/10'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Sesuaikan Tema</span>
+              </button>
+            )}
+            {onShare && (
+              <button
+                type="button"
+                onClick={onShare}
+                style={{ backgroundColor: accentColor }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-white transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Bagikan</span>
+              </button>
+            )}
+            {onReport && (
+              <button
+                type="button"
+                onClick={onReport}
+                title="Laporkan konten"
+                aria-label="Laporkan konten"
+                className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                  isLightStage && !hasBgImage ? 'text-neutral-500 hover:bg-neutral-100' : 'text-neutral-300 hover:bg-white/10'
+                }`}
+              >
+                <Flag className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Subtle Floating Publisher Logo in FullPage Mode */}
+      {isFullPage && theme.logoUrl && (isSafeHttpUrl(theme.logoUrl) || theme.logoUrl.startsWith('/api/assets/')) && (
+        <div className="pointer-events-none absolute top-3 left-3 z-20">
+          <img
+            src={theme.logoUrl}
+            alt="Logo penerbit"
+            className="h-8 w-auto max-w-[130px] rounded bg-white/80 p-1 object-contain shadow-xs backdrop-blur-xs"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+      )}
 
       {/* Main Flipbook Stage */}
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden px-2 py-4 sm:px-12 sm:py-6">
+      <div
+        className={`relative flex flex-1 items-center justify-center overflow-hidden ${
+          isFullPage ? 'px-2 py-2 sm:px-10 sm:py-2.5' : 'px-2 py-4 sm:px-12 sm:py-6'
+        }`}
+      >
         {/* Left Floating Arrow */}
         {numPages > 1 && (
           <button
@@ -516,10 +546,11 @@ export function FlipbookViewer({
         >
           <div
             style={{
+              maxWidth: `${optimalStageWidth}px`,
               transform: `scale(${zoom}) translate(${pan.x}px, ${pan.y}px)`,
               transition: isPanning ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
             }}
-            className="flex h-full w-full max-w-5xl items-center justify-center"
+            className="flex h-full w-full items-center justify-center"
           >
             <div ref={stageMountRef} className="flex h-full w-full items-center justify-center" />
           </div>
@@ -754,6 +785,32 @@ export function FlipbookViewer({
               }`}
             >
               <Download className="h-4 w-4" />
+            </button>
+          )}
+          {isFullPage && onShare && !embedMode && (
+            <button
+              type="button"
+              onClick={onShare}
+              aria-label="Bagikan flipbook"
+              title="Bagikan flipbook"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                isLightStage && !hasBgImage ? 'hover:bg-neutral-100' : 'hover:bg-white/10'
+              }`}
+            >
+              <Share2 className="h-4 w-4" />
+            </button>
+          )}
+          {isFullPage && onReport && !embedMode && (
+            <button
+              type="button"
+              onClick={onReport}
+              aria-label="Laporkan konten"
+              title="Laporkan konten"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                isLightStage && !hasBgImage ? 'hover:bg-neutral-100' : 'hover:bg-white/10'
+              }`}
+            >
+              <Flag className="h-4 w-4" />
             </button>
           )}
           <button
