@@ -1,0 +1,6 @@
+{
+  "name": "Lembar",
+  "description": "Aplikasi web gratis untuk mengubah dokumen PDF menjadi flipbook interaktif dengan kustomisasi tema, hotspot, dan tautan berbagi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,173 @@
+﻿Rancangan Aplikasi PDF to Flipbook Gratis
+Draf spesifikasi, 11 Desember 2026
+Ringkasan
+Aplikasi web gratis yang mengubah PDF menjadi buku digital dengan animasi balik halaman, lalu bisa dibagikan lewat link. Nama sementara: Lembar. Rancangan ini terinspirasi dari fitur yang ditawarkan FlipHTML5, dengan nama, desain, dan kode sendiri.
+Prinsip utamanya: PDF dirender di browser pembaca, sehingga tidak perlu server konversi.
+Asumsi yang perlu dikonfirmasi: pengguna utama adalah guru, UMKM, dan organisasi di Indonesia, antarmuka berbahasa Indonesia, dan dikerjakan oleh satu developer.
+Pengguna dan hak akses
+Peran
+	Bisa melakukan
+	Tamu
+	Membuka PDF lokal sebagai flipbook, membaca flipbook publik
+	Pengguna terdaftar
+	Menyimpan, membagikan, mengatur, dan menghapus flipbook miliknya, melihat statistik
+	Admin
+	Meninjau laporan, menonaktifkan flipbook, memblokir akun
+	Fitur
+Versi 1 (MVP)
+* Seret dan lepas PDF, langsung tampil sebagai flipbook tanpa login
+* Balik halaman dengan klik, geser, dan tombol panah
+* Zoom, layar penuh, daftar thumbnail, lompat ke halaman
+* Dua halaman di layar lebar, satu halaman di HP
+Versi 2 (berbagi)
+* Login Google atau email
+* Simpan flipbook, link unik, QR code, kode embed
+* Visibilitas: publik, hanya lewat link, atau berpassword
+* Dashboard: ubah judul, hapus
+Versi 3 (kustomisasi)
+* Logo, warna, dan gambar latar
+* Hotspot berisi link atau video YouTube
+* Statistik jumlah dibuka dan halaman yang paling dilihat
+Ditunda: fitur AI, template desain, penjualan PDF, dan aplikasi mobile.
+Halaman aplikasi
+URL
+	Isi
+	/
+	Area unggah dan penjelasan singkat
+	/baca
+	Flipbook dari PDF lokal
+	/masuk
+	Login
+	/dashboard
+	Daftar flipbook milik pengguna
+	/edit/:id
+	Pengaturan, branding, hotspot, statistik
+	/b/:slug
+	Pembaca publik
+	/embed/:slug
+	Pembaca tanpa menu situs untuk iframe
+	/admin
+	Moderasi laporan
+	Alur utama
+1. Pengguna memilih PDF.
+2. Aplikasi memeriksa tipe dan ukuran file.
+3. PDF.js merender halaman, StPageFlip menampilkannya.
+4. Jika ingin membagikan, pengguna login.
+5. File diunggah ke penyimpanan lewat URL unggah sementara.
+6. Aplikasi membuat slug, link, dan QR code.
+Arsitektur teknis
+Bagian
+	Pilihan
+	Frontend
+	Next.js dan TypeScript
+	Render PDF
+	PDF.js dengan web worker
+	Animasi
+	StPageFlip (page-flip)
+	Login dan database
+	Supabase
+	Penyimpanan PDF
+	Cloudflare R2
+	Hosting
+	Cloudflare
+	Agar ringan di HP, hanya halaman aktif dan beberapa halaman di sekitarnya yang dirender. Halaman yang sudah jauh dilepas dari memori.
+Database
+Tabel
+	Kolom utama
+	profiles
+	id, nama, peran, diblokir, dibuat_pada
+	flipbooks
+	id, pemilik_id, slug, judul, file_key, ukuran, jumlah_halaman, visibilitas, password_hash, tema (JSON), status, dibuat_pada
+	hotspots
+	id, flipbook_id, halaman, x, y, lebar, tinggi, jenis, url
+	views
+	id, flipbook_id, halaman, sesi_anonim, waktu
+	reports
+	id, flipbook_id, alasan, status, waktu
+	Posisi hotspot disimpan dalam persen agar tetap pas di semua ukuran layar.
+API
+Endpoint
+	Fungsi
+	POST /api/uploads
+	Minta URL unggah sementara
+	POST /api/flipbooks
+	Simpan data flipbook
+	GET /api/flipbooks
+	Daftar milik pengguna
+	PATCH /api/flipbooks/:id
+	Ubah pengaturan
+	DELETE /api/flipbooks/:id
+	Hapus data dan file
+	PUT /api/flipbooks/:id/hotspots
+	Simpan hotspot
+	POST /api/b/:slug/unlock
+	Verifikasi password
+	POST /api/b/:slug/view
+	Catat statistik
+	POST /api/b/:slug/report
+	Laporkan konten
+	Keamanan dan batasan
+* Batas awal: 20 MB per file, 200 halaman, 10 flipbook per akun
+* Periksa isi file di server, bukan hanya ekstensinya
+* Row Level Security agar pengguna hanya mengubah datanya sendiri
+* Password disimpan sebagai hash, dan file privat hanya diakses lewat URL sementara
+* Pembatasan laju untuk unggah, password, dan laporan
+* Statistik anonim, serta halaman kebijakan privasi dan ketentuan penggunaan
+Biaya
+Target awal memakai paket gratis. Batas tiap layanan perlu dicek sebelum mulai. Domain sendiri berbayar, dan biaya bisa naik seiring jumlah file serta pengunjung.
+Jadwal perkiraan
+Tahap
+	Perkiraan
+	Selesai jika
+	Versi 1
+	1–2 minggu
+	PDF 50 halaman lancar dibaca di HP dan laptop
+	Versi 2
+	2–3 minggu
+	Link bisa dibuka orang lain, password berfungsi
+	Versi 3
+	3–4 minggu
+	Hotspot pas di semua layar, statistik tercatat
+	Perkiraan ini untuk satu developer yang sudah terbiasa dengan React.
+Panduan membangun dengan Claude Code
+Kerjakan berurutan, satu tahap per sesi. Uji hasilnya, commit, ketik /clear, lalu lanjut ke tahap berikutnya.
+Persiapan
+1. Siapkan akun Claude yang mendukung Claude Code. Aplikasinya gratis untuk pengguna, tetapi alat untuk membuatnya umumnya berbayar.
+2. Pasang Node.js versi LTS dan Git.
+3. Pasang Claude Code (panduan resmi).
+macOS, Linux, atau WSL:
+curl -fsSL https://claude.ai/install.sh | bash
+Windows PowerShell:
+irm https://claude.ai/install.ps1 | iex
+4. Buat folder proyek dan jalankan:
+mkdir lembar
+cd lembar
+git init
+claude
+5. Ekspor dokumen ini ke Markdown dan simpan sebagai docs/spesifikasi.md di folder proyek.
+Tekan Shift+Tab sampai masuk plan mode sebelum menempel instruksi. Baca rencananya, koreksi, baru setujui.
+Tahap 0: Fondasi proyek
+Baca docs/spesifikasi.md. Buat proyek Next.js + TypeScript + Tailwind di folder ini tanpa menghapus docs/. Buat CLAUDE.md berisi: ringkasan produk, stack, struktur folder, perintah dev/build/test, dan aturan: antarmuka berbahasa Indonesia, kerjakan hanya tahap yang diminta, cek dokumentasi terbaru sebelum memakai library, jangan menaruh secret di kode atau Git. Siapkan lint dan Vitest. Belum perlu membuat fitur.
+Cek: npm run dev menampilkan halaman, npm run build sukses.
+Tahap 1: Pembaca flipbook
+Buat halaman / dengan area seret-lepas PDF dan halaman /baca yang menampilkannya sebagai flipbook memakai PDF.js (web worker) dan page-flip. File tidak boleh dikirim ke server. Batas 20 MB dan 200 halaman. Render hanya halaman aktif dan sekitarnya. Dua halaman di layar lebar, satu di HP. Tampilkan pesan jelas untuk file rusak, bukan PDF, atau berpassword.
+Cek: coba PDF 1 halaman, 50 halaman, halaman landscape, dan file bukan PDF.
+Tahap 2: Kontrol baca dan rilis awal
+Tambahkan tombol sebelumnya/berikutnya, tombol panah keyboard, zoom, layar penuh, thumbnail, dan lompat ke halaman. Tulis tes untuk validasi file dan logika halaman. Lalu siapkan deploy ke Cloudflare dan jelaskan langkah yang harus saya lakukan sendiri.
+Cek: buka dari HP asli. Versi 1 selesai di sini.
+Tahap 3: Login dan database
+Buat proyek Supabase lebih dulu, lalu isi kuncinya sendiri di .env.local.
+Tambahkan login Google dan email dengan Supabase. Buat migrasi SQL untuk semua tabel di spesifikasi beserta Row Level Security. Pengguna tidak boleh bisa mengubah peran atau status blokirnya sendiri. Buat /masuk dan /dashboard. Tulis tes yang membuktikan pengguna A tidak bisa membaca atau mengubah data pengguna B.
+Cek: buat dua akun dan pastikan datanya terpisah.
+Tahap 4: Unggah dan berbagi
+Buat bucket R2 privat lebih dulu.
+Implementasikan unggah ke Cloudflare R2 lewat URL sementara, validasi ukuran dan isi file di server, batas 10 flipbook per akun, slug unik, halaman /b/:slug dan /embed/:slug, QR code, kode embed, serta ubah judul dan hapus (termasuk file di R2).
+Cek: buka link dari jendela privat. Setelah dihapus, link tidak boleh bisa diakses.
+Tahap 5: Privasi dan moderasi
+Tambahkan visibilitas publik, lewat link, dan berpassword (hash di server). Tambahkan rate limit, tombol lapor, halaman /admin, serta draf kebijakan privasi dan ketentuan penggunaan. Setelah itu tinjau seluruh kode untuk celah keamanan dan laporkan temuannya sebelum memperbaiki.
+Cek: tanpa password, file PDF tidak bisa diambil lewat URL apa pun. Selesaikan tahap ini sebelum mengajak publik mengunggah.
+Tahap 6: Branding, hotspot, statistik
+Di /edit/:id tambahkan logo, warna, latar, dan editor hotspot (link dan YouTube) dengan posisi dalam persen. Hanya izinkan URL http/https. Tambahkan statistik anonim: jumlah dibuka dan halaman terpopuler. Kerjakan satu per satu dan commit tiap bagian.
+Cek: posisi hotspot tetap pas di HP, laptop, dan saat zoom.
+Jika ada error
+Langkah: [apa yang saya lakukan]. Harapan: [yang seharusnya]. Yang terjadi: [pesan error lengkap]. Cari penyebabnya dulu dan jelaskan, baru perbaiki, lalu tambahkan tes.
