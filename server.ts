@@ -20,11 +20,15 @@ dotenv.config();
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
-const DATA_DIR = path.resolve(ROOT_DIR, 'data');
+const DATA_DIR =
+  process.env.DATA_DIR && process.env.DATA_DIR.trim().length > 0
+    ? path.resolve(process.env.DATA_DIR.trim())
+    : path.resolve(ROOT_DIR, 'data');
 const PDF_DIR = path.resolve(DATA_DIR, 'pdfs');
 const UPLOAD_DIR = path.resolve(DATA_DIR, 'uploads');
 const ASSET_DIR = path.resolve(DATA_DIR, 'assets');
 const DB_FILE = path.resolve(DATA_DIR, 'db.json');
+const DB_BACKUP_FILE = path.resolve(DATA_DIR, 'db.backup.json');
 
 const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_ASSET_BYTES = 3 * 1024 * 1024; // 3 MB
@@ -188,7 +192,31 @@ let db: DatabaseSchema = {
   adminPasscodeHash: null,
 };
 
+function migrateDbSchema(parsed: Partial<DatabaseSchema>): DatabaseSchema {
+  return {
+    users: Array.isArray(parsed.users) ? parsed.users : [],
+    flipbooks: Array.isArray(parsed.flipbooks)
+      ? parsed.flipbooks.map((fb) => ({
+          ...fb,
+          tema: { ...DEFAULT_THEME, ...(fb.tema || {}) },
+          status: fb.status === 'nonaktif' ? 'nonaktif' : 'aktif',
+        }))
+      : [],
+    hotspots: Array.isArray(parsed.hotspots) ? parsed.hotspots : [],
+    views: Array.isArray(parsed.views) ? parsed.views : [],
+    reports: Array.isArray(parsed.reports) ? parsed.reports : [],
+    adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : null,
+  };
+}
+
 function saveDb() {
+  if (fs.existsSync(DB_FILE)) {
+    try {
+      fs.copyFileSync(DB_FILE, DB_BACKUP_FILE);
+    } catch {
+      // ignore backup copy error
+    }
+  }
   const tempPath = `${DB_FILE}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
   fs.renameSync(tempPath, DB_FILE);
@@ -196,12 +224,35 @@ function saveDb() {
 
 async function initDb() {
   ensureDirectories();
-  if (fs.existsSync(DB_FILE)) {
+  const hadExistingDb = fs.existsSync(DB_FILE);
+
+  if (hadExistingDb) {
     try {
       const raw = fs.readFileSync(DB_FILE, 'utf8');
-      db = JSON.parse(raw) as DatabaseSchema;
+      db = migrateDbSchema(JSON.parse(raw) as Partial<DatabaseSchema>);
+    } catch (err) {
+      console.error('Gagal membaca db.json utama, mencoba memulihkan dari cadangan:', err);
+      try {
+        const corruptCopy = path.resolve(DATA_DIR, `db.corrupt.${Date.now()}.json`);
+        fs.copyFileSync(DB_FILE, corruptCopy);
+      } catch {
+        // ignore
+      }
+      if (fs.existsSync(DB_BACKUP_FILE)) {
+        const backupRaw = fs.readFileSync(DB_BACKUP_FILE, 'utf8');
+        db = migrateDbSchema(JSON.parse(backupRaw) as Partial<DatabaseSchema>);
+        saveDb();
+      } else {
+        throw err;
+      }
+    }
+  } else if (fs.existsSync(DB_BACKUP_FILE)) {
+    try {
+      const backupRaw = fs.readFileSync(DB_BACKUP_FILE, 'utf8');
+      db = migrateDbSchema(JSON.parse(backupRaw) as Partial<DatabaseSchema>);
+      saveDb();
     } catch {
-      // fallback if corrupted
+      // ignore
     }
   }
 
@@ -215,8 +266,8 @@ async function initDb() {
     fs.writeFileSync(catalogPath, await generateUmkmCatalogPdf());
   }
 
-  // Seed initial sample flipbooks if empty
-  if (db.flipbooks.length === 0) {
+  // Seed initial sample flipbooks ONLY on fresh install (never overwrite or re-seed after updates)
+  if (!hadExistingDb && db.flipbooks.length === 0) {
     const sampleOwnerId = 'user-lembar-studio';
     if (!db.users.some((u) => u.id === sampleOwnerId)) {
       db.users.push({
@@ -1228,6 +1279,119 @@ async function startServer() {
     saveDb();
     res.json({ ok: true });
   });
+
+  // Admin Backup Export & Restore (protects data across container/version updates)
+  app.get('/api/admin/backup/export', requireAdmin, (_req, res) => {
+    const uploads: Record<string, string> = {};
+    if (fs.existsSync(UPLOAD_DIR)) {
+      for (const fileName of fs.readdirSync(UPLOAD_DIR)) {
+        const resolved = safeResolveInDir(UPLOAD_DIR, fileName);
+        if (resolved && fs.statSync(resolved).isFile()) {
+          uploads[fileName] = fs.readFileSync(resolved).toString('base64');
+        }
+      }
+    }
+
+    const assets: Record<string, string> = {};
+    if (fs.existsSync(ASSET_DIR)) {
+      for (const fileName of fs.readdirSync(ASSET_DIR)) {
+        const resolved = safeResolveInDir(ASSET_DIR, fileName);
+        if (resolved && fs.statSync(resolved).isFile()) {
+          assets[fileName] = fs.readFileSync(resolved).toString('base64');
+        }
+      }
+    }
+
+    res.setHeader('Content-Disposition', `attachment; filename="lembar-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.json({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      db,
+      files: { uploads, assets },
+    });
+  });
+
+  app.post(
+    '/api/admin/backup/restore',
+    requireAdmin,
+    express.json({ limit: '80mb' }),
+    (req: AuthedRequest, res) => {
+      const payload = req.body as {
+        version?: number;
+        db?: Partial<DatabaseSchema>;
+        files?: { uploads?: Record<string, string>; assets?: Record<string, string> };
+      };
+
+      if (!payload || typeof payload !== 'object' || !payload.db) {
+        res.status(400).json({ error: 'Format file cadangan tidak valid.' });
+        return;
+      }
+
+      const incomingDb = migrateDbSchema(payload.db);
+      const uploads = payload.files?.uploads || {};
+      const assets = payload.files?.assets || {};
+
+      // Restore PDF upload files safely
+      for (const [fileName, b64] of Object.entries(uploads)) {
+        if (typeof b64 !== 'string') continue;
+        const resolved = safeResolveInDir(UPLOAD_DIR, fileName);
+        if (!resolved) continue;
+        const buf = Buffer.from(b64, 'base64');
+        if (buf.subarray(0, 5).toString('ascii') !== '%PDF-') continue;
+        fs.writeFileSync(resolved, buf);
+      }
+
+      // Restore theme assets safely
+      for (const [fileName, b64] of Object.entries(assets)) {
+        if (typeof b64 !== 'string') continue;
+        const resolved = safeResolveInDir(ASSET_DIR, fileName);
+        if (!resolved) continue;
+        const buf = Buffer.from(b64, 'base64');
+        const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+        const isJpg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+        const isWebp =
+          buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+          buf.subarray(8, 12).toString('ascii') === 'WEBP';
+        if (!isPng && !isJpg && !isWebp) continue;
+        fs.writeFileSync(resolved, buf);
+      }
+
+      // Merge non-destructively by ID so existing records aren't lost
+      const userMap = new Map(db.users.map((u) => [u.id, u]));
+      for (const u of incomingDb.users) userMap.set(u.id, u);
+
+      const fbMap = new Map(db.flipbooks.map((f) => [f.id, f]));
+      for (const f of incomingDb.flipbooks) fbMap.set(f.id, f);
+
+      const hsMap = new Map(db.hotspots.map((h) => [h.id, h]));
+      for (const h of incomingDb.hotspots) hsMap.set(h.id, h);
+
+      const vwMap = new Map(db.views.map((v) => [v.id, v]));
+      for (const v of incomingDb.views) vwMap.set(v.id, v);
+
+      const repMap = new Map(db.reports.map((r) => [r.id, r]));
+      for (const r of incomingDb.reports) repMap.set(r.id, r);
+
+      db = {
+        users: Array.from(userMap.values()),
+        flipbooks: Array.from(fbMap.values()),
+        hotspots: Array.from(hsMap.values()),
+        views: Array.from(vwMap.values()).slice(-5000),
+        reports: Array.from(repMap.values()),
+        adminPasscodeHash: db.adminPasscodeHash || incomingDb.adminPasscodeHash,
+      };
+      // Keep current caller as admin
+      const currentAdmin = db.users.find((u) => u.id === req.user!.id);
+      if (currentAdmin) currentAdmin.peran = 'admin';
+
+      saveDb();
+      res.json({
+        ok: true,
+        restoredFlipbooks: incomingDb.flipbooks.length,
+        restoredUsers: incomingDb.users.length,
+      });
+    },
+  );
 
   // Vite middleware in dev / static files in production
   if (process.env.NODE_ENV !== 'production') {

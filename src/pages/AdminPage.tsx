@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, ExternalLink, Shield, ShieldAlert, UserX } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Download, ExternalLink, Shield, ShieldAlert, Upload, UserX } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { navigate } from '../lib/router';
 import { Flipbook, ReportItem, UserProfile } from '../types';
@@ -17,6 +17,9 @@ export function AdminPage() {
   const [reports, setReports] = useState<ReportItem[]>([]);
   const [allFlipbooks, setAllFlipbooks] = useState<Flipbook[]>([]);
   const [modError, setModError] = useState<string | null>(null);
+  const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [backingUp, setBackingUp] = useState(false);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
 
   const loadAdminStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -131,6 +134,59 @@ export function AdminPage() {
     }
   };
 
+  const handleExportBackup = async () => {
+    setModError(null);
+    setBackupMsg(null);
+    setBackingUp(true);
+    try {
+      const res = await apiFetch('/api/admin/backup/export');
+      if (!res.ok) throw new Error('Gagal mengekspor cadangan data.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `lembar-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupMsg('File cadangan lengkap berhasil diunduh.');
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Gagal mengekspor cadangan.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const handleRestoreBackup = async (file: File | undefined) => {
+    if (!file) return;
+    setModError(null);
+    setBackupMsg(null);
+    setBackingUp(true);
+    try {
+      const text = await file.text();
+      const res = await apiFetch('/api/admin/backup/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: text,
+      });
+      const data = (await res.json()) as {
+        restoredFlipbooks?: number;
+        restoredUsers?: number;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(data.error || 'Gagal memulihkan cadangan.');
+      await loadReports();
+      setBackupMsg(
+        `Pemulihan berhasil: ${data.restoredFlipbooks ?? 0} flipbook dan ${data.restoredUsers ?? 0} akun digabungkan.`,
+      );
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Gagal memulihkan cadangan.');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
   if (statusLoading) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12">
@@ -212,11 +268,48 @@ export function AdminPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 space-y-10">
-      <div className="border-b border-neutral-200 pb-5">
-        <p className="text-xs font-medium text-neutral-500">Moderator: {user.nama}</p>
-        <h1 className="mt-1 font-display text-3xl font-semibold text-neutral-950">Panel Moderasi Konten</h1>
+      <div className="flex flex-col justify-between gap-4 border-b border-neutral-200 pb-5 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-xs font-medium text-neutral-500">Moderator: {user.nama}</p>
+          <h1 className="mt-1 font-display text-3xl font-semibold text-neutral-950">Panel Moderasi Konten</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="sr-only"
+            onChange={(e) => {
+              void handleRestoreBackup(e.target.files?.[0]);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={backingUp}
+            onClick={() => void handleExportBackup()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 text-xs font-medium text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Unduh Cadangan</span>
+          </button>
+          <button
+            type="button"
+            disabled={backingUp}
+            onClick={() => restoreInputRef.current?.click()}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-700 px-3 text-xs font-medium text-white hover:bg-blue-800 disabled:opacity-50"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Pulihkan Cadangan</span>
+          </button>
+        </div>
       </div>
 
+      {backupMsg && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          {backupMsg}
+        </div>
+      )}
       {modError && (
         <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
           {modError}
