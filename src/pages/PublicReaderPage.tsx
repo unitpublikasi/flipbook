@@ -64,7 +64,7 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
     if (token) headers.Authorization = `Bearer ${token}`;
     if (unlockToken) headers['X-Unlock-Token'] = unlockToken;
 
-    fetch(`/api/b/${encodeURIComponent(slug)}`, { headers })
+    fetch(`/api/b/${encodeURIComponent(slug)}`, { headers, credentials: 'include' })
       .then(async (res) => {
         const data = (await res.json()) as {
           locked?: boolean;
@@ -187,7 +187,7 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
     if (token) headers.Authorization = `Bearer ${token}`;
     if (unlockToken) headers['X-Unlock-Token'] = unlockToken;
 
-    const res = await fetch(`/api/b/${encodeURIComponent(slug)}/pdf`, { headers });
+    const res = await fetch(`/api/b/${encodeURIComponent(slug)}/pdf`, { headers, credentials: 'include' });
     if (!res.ok) return;
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);

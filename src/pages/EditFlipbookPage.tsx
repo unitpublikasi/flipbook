@@ -35,7 +35,7 @@ interface EditFlipbookPageProps {
 }
 
 export function EditFlipbookPage({ flipbookId }: EditFlipbookPageProps) {
-  const { user, token, apiFetch } = useAuth();
+  const { user, token, authLoading, apiFetch } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'umum' | 'tema' | 'hotspot' | 'statistik'>('tema');
   const [loading, setLoading] = useState(true);
@@ -70,6 +70,7 @@ export function EditFlipbookPage({ flipbookId }: EditFlipbookPageProps) {
   const bgInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (authLoading) return;
     if (!user) {
       setLoading(false);
       return;
@@ -122,7 +123,7 @@ export function EditFlipbookPage({ flipbookId }: EditFlipbookPageProps) {
     return () => {
       cancelled = true;
     };
-  }, [flipbookId, user, token, apiFetch]);
+  }, [flipbookId, user, token, authLoading, apiFetch]);
 
   useEffect(() => {
     return () => {
@@ -270,6 +271,15 @@ export function EditFlipbookPage({ flipbookId }: EditFlipbookPageProps) {
     if (selectedHotspotId === id) setSelectedHotspotId(null);
   };
 
+  if (authLoading || loading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
+        <div className="h-10 w-64 animate-pulse rounded bg-neutral-200" />
+        <div className="mt-6 h-96 animate-pulse rounded-xl bg-neutral-200" />
+      </div>
+    );
+  }
+
   if (!user) {
     return (
       <div className="mx-auto max-w-md px-4 py-16 text-center">
@@ -281,15 +291,6 @@ export function EditFlipbookPage({ flipbookId }: EditFlipbookPageProps) {
         >
           Masuk
         </button>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        <div className="h-10 w-64 animate-pulse rounded bg-neutral-200" />
-        <div className="mt-6 h-96 animate-pulse rounded-xl bg-neutral-200" />
       </div>
     );
   }

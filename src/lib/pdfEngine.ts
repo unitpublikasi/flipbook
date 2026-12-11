@@ -113,7 +113,7 @@ export async function openPdfDocumentFromUrl(
   url: string,
   headers?: Record<string, string>,
 ): Promise<pdfjsLib.PDFDocumentProxy> {
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, credentials: 'include' });
   if (!res.ok) {
     let message = 'Gagal memuat file PDF.';
     try {

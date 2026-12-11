@@ -5,7 +5,7 @@ import { navigate } from '../lib/router';
 import { Flipbook, ReportItem, UserProfile } from '../types';
 
 export function AdminPage() {
-  const { user, updateUser, apiFetch } = useAuth();
+  const { user, authLoading, updateUser, apiFetch } = useAuth();
 
   const [statusLoading, setStatusLoading] = useState(true);
   const [requiresSetup, setRequiresSetup] = useState(false);
@@ -56,8 +56,10 @@ export function AdminPage() {
   }, [apiFetch]);
 
   useEffect(() => {
-    void loadAdminStatus();
-  }, [loadAdminStatus]);
+    if (!authLoading) {
+      void loadAdminStatus();
+    }
+  }, [authLoading, loadAdminStatus]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -187,7 +189,7 @@ export function AdminPage() {
     }
   };
 
-  if (statusLoading) {
+  if (authLoading || statusLoading) {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12">
         <div className="h-40 animate-pulse rounded-xl bg-neutral-200" />

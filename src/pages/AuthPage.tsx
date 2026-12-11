@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { navigate } from '../lib/router';
 import { UserProfile } from '../types';
 
 export function AuthPage() {
-  const { setAuthSession, localPdf } = useAuth();
+  const { user, authLoading, setAuthSession, localPdf } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [nama, setNama] = useState('');
   const [email, setEmail] = useState('');
@@ -14,6 +14,12 @@ export function AuthPage() {
 
   const searchParams = new URLSearchParams(window.location.search);
   const nextPath = searchParams.get('next') || (localPdf ? '/baca' : '/dashboard');
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      navigate(nextPath);
+    }
+  }, [authLoading, user, nextPath]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +31,11 @@ export function AuthPage() {
       const body = mode === 'login' ? { email, password } : { nama, email, password };
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify(body),
       });
       const data = (await res.json()) as { user?: UserProfile; token?: string; error?: string };

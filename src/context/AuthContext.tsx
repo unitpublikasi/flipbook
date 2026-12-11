@@ -9,6 +9,7 @@ export interface LocalPdfSession extends InspectedPdf {
 interface AuthContextValue {
   user: UserProfile | null;
   token: string | null;
+  authLoading: boolean;
   localPdf: LocalPdfSession | null;
   setLocalPdf: (pdf: LocalPdfSession | null) => void;
   setAuthSession: (user: UserProfile, token: string) => void;
@@ -22,11 +23,38 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [localPdf, setLocalPdf] = useState<LocalPdfSession | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { user?: UserProfile };
+        if (!cancelled && data.user) {
+          setUser(data.user);
+        }
+      })
+      .catch(() => {
+        // ignore network error during session check
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const setAuthSession = useCallback((nextUser: UserProfile, nextToken: string) => {
     setUser(nextUser);
     setToken(nextToken);
+    setAuthLoading(false);
   }, []);
 
   const updateUser = useCallback((nextUser: UserProfile) => {
@@ -36,15 +64,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(() => {
     setUser(null);
     setToken(null);
+    void fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    }).catch(() => {
+      // ignore logout request error
+    });
   }, []);
 
   const apiFetch = useCallback(
     async (input: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
+      if (!headers.has('X-Requested-With')) {
+        headers.set('X-Requested-With', 'XMLHttpRequest');
+      }
       if (token && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${token}`);
       }
-      return fetch(input, { ...init, headers });
+      return fetch(input, { ...init, headers, credentials: 'include' });
     },
     [token],
   );
@@ -54,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         token,
+        authLoading,
         localPdf,
         setLocalPdf,
         setAuthSession,

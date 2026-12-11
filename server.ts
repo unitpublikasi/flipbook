@@ -34,6 +34,8 @@ const MAX_PDF_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_ASSET_BYTES = 3 * 1024 * 1024; // 3 MB
 const MAX_FLIPBOOKS_PER_USER = 10;
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_COOKIE_NAME = 'lembar_session';
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 
 interface StoredUser extends UserProfile {
   passwordHash: string;
@@ -368,19 +370,88 @@ interface AuthedRequest extends Request {
   user?: StoredUser;
 }
 
-function getBearerUser(req: Request): StoredUser | undefined {
+function parseCookies(req: Request): Record<string, string> {
+  const raw = req.headers.cookie;
+  if (!raw || typeof raw !== 'string') return {};
+  const result: Record<string, string> = {};
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      result[key] = decodeURIComponent(val);
+    } catch {
+      result[key] = val;
+    }
+  }
+  return result;
+}
+
+function setSessionCookie(res: Response, token: string) {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${SESSION_TTL_SECONDS}; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+function clearSessionCookie(res: Response) {
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`,
+  );
+}
+
+function verifyCookieMutationOrigin(req: Request): boolean {
+  if (req.headers['x-requested-with']) {
+    return true;
+  }
+  const originHeader = req.headers.origin;
+  if (!originHeader || typeof originHeader !== 'string') {
+    return false;
+  }
+  const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!hostHeader) return false;
+  try {
+    const parsedOrigin = new URL(originHeader);
+    return parsedOrigin.host === hostHeader;
+  } catch {
+    return false;
+  }
+}
+
+function getSessionAuth(req: Request): { user?: StoredUser; viaCookie: boolean } {
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return undefined;
-  const token = header.slice(7).trim();
-  const payload = verifyToken<{ uid: string }>(token);
-  if (!payload || !payload.uid) return undefined;
-  return db.users.find((u) => u.id === payload.uid);
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    const payload = verifyToken<{ uid: string }>(token);
+    if (payload && payload.uid) {
+      const user = db.users.find((u) => u.id === payload.uid);
+      if (user) return { user, viaCookie: false };
+    }
+  }
+
+  const cookies = parseCookies(req);
+  const cookieToken = cookies[SESSION_COOKIE_NAME];
+  if (cookieToken) {
+    const payload = verifyToken<{ uid: string }>(cookieToken);
+    if (payload && payload.uid) {
+      const user = db.users.find((u) => u.id === payload.uid);
+      if (user) return { user, viaCookie: true };
+    }
+  }
+
+  return { viaCookie: false };
 }
 
 function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = getBearerUser(req);
+  const { user, viaCookie } = getSessionAuth(req);
   if (!user) {
     res.status(401).json({ error: 'Silakan masuk terlebih dahulu untuk melanjutkan.' });
+    return;
+  }
+  if (viaCookie && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !verifyCookieMutationOrigin(req)) {
+    res.status(403).json({ error: 'Permintaan tidak valid atau asal tidak diizinkan.' });
     return;
   }
   if (user.diblokir) {
@@ -392,9 +463,13 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 }
 
 function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
-  const user = getBearerUser(req);
+  const { user, viaCookie } = getSessionAuth(req);
   if (!user) {
     res.status(401).json({ error: 'Silakan masuk sebagai admin terlebih dahulu.' });
+    return;
+  }
+  if (viaCookie && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !verifyCookieMutationOrigin(req)) {
+    res.status(403).json({ error: 'Permintaan tidak valid atau asal tidak diizinkan.' });
     return;
   }
   if (user.diblokir) {
@@ -502,7 +577,8 @@ async function startServer() {
     db.users.push(newUser);
     saveDb();
 
-    const token = signToken({ uid: newUser.id }, 60 * 60 * 24 * 7);
+    const token = signToken({ uid: newUser.id }, SESSION_TTL_SECONDS);
+    setSessionCookie(res, token);
     res.status(201).json({ user: toPublicUser(newUser), token });
   });
 
@@ -522,8 +598,20 @@ async function startServer() {
       return;
     }
 
-    const token = signToken({ uid: user.id }, 60 * 60 * 24 * 7);
+    const token = signToken({ uid: user.id }, SESSION_TTL_SECONDS);
+    setSessionCookie(res, token);
     res.json({ user: toPublicUser(user), token });
+  });
+
+  // Auth: Logout
+  app.post('/api/auth/logout', (req, res) => {
+    const cookies = parseCookies(req);
+    if (cookies[SESSION_COOKIE_NAME] && !verifyCookieMutationOrigin(req)) {
+      res.status(403).json({ error: 'Permintaan tidak valid.' });
+      return;
+    }
+    clearSessionCookie(res);
+    res.json({ ok: true });
   });
 
   // Auth: Me
@@ -987,7 +1075,7 @@ async function startServer() {
       res.status(404).json({ error: 'Flipbook tidak ditemukan.' });
       return;
     }
-    const requester = getBearerUser(req);
+    const requester = getSessionAuth(req).user;
     const isOwnerOrAdmin = Boolean(requester && (requester.id === fb.pemilik_id || requester.peran === 'admin'));
 
     if (fb.status !== 'aktif' && !isOwnerOrAdmin) {
@@ -1067,7 +1155,7 @@ async function startServer() {
       return;
     }
 
-    const requester = getBearerUser(req);
+    const requester = getSessionAuth(req).user;
     const isOwnerOrAdmin = Boolean(requester && (requester.id === fb.pemilik_id || requester.peran === 'admin'));
 
     if (fb.status !== 'aktif' && !isOwnerOrAdmin) {
@@ -1164,7 +1252,7 @@ async function startServer() {
   app.get('/api/admin/status', (req, res) => {
     const envPassConfigured = Boolean(process.env.ADMIN_PASSCODE && process.env.ADMIN_PASSCODE.trim().length > 0);
     const hasClaimedAdmin = Boolean(db.adminPasscodeHash) || db.users.some((u) => u.peran === 'admin');
-    const user = getBearerUser(req);
+    const user = getSessionAuth(req).user;
     res.json({
       isAdmin: user?.peran === 'admin',
       requiresSetup: !envPassConfigured && !hasClaimedAdmin,

@@ -18,7 +18,7 @@ import { navigate } from '../lib/router';
 import { Flipbook, FlipbookVisibility } from '../types';
 
 export function DashboardPage() {
-  const { user, apiFetch } = useAuth();
+  const { user, authLoading, apiFetch } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [flipbooks, setFlipbooks] = useState<Flipbook[]>([]);
@@ -55,12 +55,13 @@ export function DashboardPage() {
   }, [user, apiFetch]);
 
   useEffect(() => {
+    if (authLoading) return;
     if (user) {
       void fetchFlipbooks();
     } else {
       setLoading(false);
     }
-  }, [user, fetchFlipbooks]);
+  }, [authLoading, user, fetchFlipbooks]);
 
   const handleUploadNew = async (file: File | undefined) => {
     if (!file || !user) return;
@@ -186,6 +187,19 @@ export function DashboardPage() {
       setDeleting(false);
     }
   };
+
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+        <div className="h-10 w-64 animate-pulse rounded bg-neutral-200" />
+        <div className="mt-6 space-y-3">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div key={idx} className="h-24 animate-pulse rounded-xl border border-neutral-200 bg-neutral-100" />
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
