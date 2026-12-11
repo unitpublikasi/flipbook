@@ -123,6 +123,21 @@ export function LocalReaderPage() {
     }
   };
 
+  const handleDownloadOriginal = () => {
+    if (!localPdf) return;
+    const blob = new Blob([localPdf.bytes.slice()], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = localPdf.fileName?.toLowerCase().endsWith('.pdf')
+      ? localPdf.fileName
+      : `${localPdf.judul}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   if (!localPdf) {
     return (
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-2xl flex-col items-center justify-center px-4 py-12 text-center">
@@ -190,6 +205,7 @@ export function LocalReaderPage() {
           pageHeight={localPdf.pageHeight}
           onBack={() => navigate('/')}
           onSaveAndShare={handleSaveAndShare}
+          onDownload={handleDownloadOriginal}
         />
       ) : (
         <div className="flex h-[calc(100vh-4rem)] items-center justify-center bg-neutral-900 text-white">

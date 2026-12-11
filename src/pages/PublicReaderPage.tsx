@@ -259,6 +259,25 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
 
   const isOwner = Boolean(user && user.id === flipbook.pemilik_id);
 
+  const handleDownloadOriginal = async () => {
+    if (!flipbook) return;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (unlockToken) headers['X-Unlock-Token'] = unlockToken;
+
+    const res = await fetch(`/api/b/${encodeURIComponent(slug)}/pdf`, { headers });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${flipbook.slug || 'dokumen'}.pdf`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <>
       <FlipbookViewer
@@ -274,6 +293,7 @@ export function PublicReaderPage({ slug, embedMode = false }: PublicReaderPagePr
         onEdit={isOwner && !embedMode ? () => navigate(`/edit/${flipbook.id}`) : undefined}
         onShare={!embedMode ? () => setShareOpen(true) : undefined}
         onReport={!embedMode ? () => setReportOpen(true) : undefined}
+        onDownload={handleDownloadOriginal}
       />
 
       <ShareModal

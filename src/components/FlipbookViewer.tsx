@@ -5,6 +5,7 @@ import { PageFlip } from 'page-flip/dist/js/page-flip.module.js';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   Flag,
   LayoutGrid,
@@ -40,6 +41,7 @@ interface FlipbookViewerProps {
   onShare?: () => void;
   onReport?: () => void;
   onBack?: () => void;
+  onDownload?: () => void | Promise<void>;
 }
 
 export function FlipbookViewer({
@@ -56,6 +58,7 @@ export function FlipbookViewer({
   onShare,
   onReport,
   onBack,
+  onDownload,
 }: FlipbookViewerProps) {
   const numPages = pdfDoc.numPages;
 
@@ -83,6 +86,7 @@ export function FlipbookViewer({
   const [showThumbnails, setShowThumbnails] = useState<boolean>(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(theme.suaraBalik);
   const [activeYouTubeUrl, setActiveYouTubeUrl] = useState<string | null>(null);
+  const [isDownloading, setIsDownloading] = useState<boolean>(false);
 
   const [renderedPages, setRenderedPages] = useState<Record<number, string>>({});
   const [thumbnails, setThumbnails] = useState<Record<number, string>>({});
@@ -728,6 +732,28 @@ export function FlipbookViewer({
               }`}
             >
               <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
+          {onDownload && (
+            <button
+              type="button"
+              disabled={isDownloading}
+              onClick={async () => {
+                if (isDownloading) return;
+                setIsDownloading(true);
+                try {
+                  await onDownload();
+                } finally {
+                  setIsDownloading(false);
+                }
+              }}
+              aria-label="Unduh PDF asli"
+              title="Unduh file PDF asli"
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-lg transition-colors disabled:opacity-40 ${
+                isLightStage && !hasBgImage ? 'hover:bg-neutral-100' : 'hover:bg-white/10'
+              }`}
+            >
+              <Download className="h-4 w-4" />
             </button>
           )}
           <button
