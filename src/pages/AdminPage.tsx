@@ -185,7 +185,7 @@ export function AdminPage() {
               id="admin-passcode"
               type="password"
               required
-              minLength={6}
+              minLength={requiresSetup ? 6 : 1}
               value={passcode}
               onChange={(e) => setPasscode(e.target.value)}
               className="mt-1.5 h-10 w-full rounded-lg border border-neutral-300 px-3 text-sm focus:border-blue-600 focus:outline-none"

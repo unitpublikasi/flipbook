@@ -32,6 +32,8 @@ export function DashboardPage() {
 
   const [editingTitleId, setEditingTitleId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
+  const [editingSlugId, setEditingSlugId] = useState<string | null>(null);
+  const [draftSlug, setDraftSlug] = useState('');
   const [shareTarget, setShareTarget] = useState<Flipbook | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Flipbook | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -135,6 +137,33 @@ export function DashboardPage() {
       setEditingTitleId(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui judul.');
+    }
+  };
+
+  const handleSaveSlug = async (id: string) => {
+    const cleaned = draftSlug
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (cleaned.length < 3) {
+      setErrorMsg('URL kustom minimal 3 karakter (huruf, angka, atau tanda hubung).');
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      const res = await apiFetch(`/api/flipbooks/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug: cleaned }),
+      });
+      const data = (await res.json()) as { flipbook?: Flipbook; error?: string };
+      if (!res.ok || !data.flipbook) {
+        throw new Error(data.error || 'Gagal memperbarui URL kustom.');
+      }
+      setFlipbooks((prev) => prev.map((f) => (f.id === id ? data.flipbook! : f)));
+      setEditingSlugId(null);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Gagal memperbarui URL kustom.');
     }
   };
 
@@ -367,6 +396,7 @@ export function DashboardPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          setEditingSlugId(null);
                           setEditingTitleId(fb.id);
                           setDraftTitle(fb.judul);
                         }}
@@ -380,7 +410,63 @@ export function DashboardPage() {
                   )}
 
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-neutral-500">
-                    <span className="font-mono text-neutral-600">/b/{fb.slug}</span>
+                    {editingSlugId === fb.id ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void handleSaveSlug(fb.id);
+                        }}
+                        className="flex items-center gap-1.5"
+                      >
+                        <div className="flex items-center rounded-md border border-blue-500 bg-white px-2">
+                          <span className="font-mono text-xs text-neutral-400">/b/</span>
+                          <input
+                            type="text"
+                            autoFocus
+                            value={draftSlug}
+                            onChange={(e) =>
+                              setDraftSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-'))
+                            }
+                            placeholder="url-kustom"
+                            className="h-7 w-40 sm:w-52 bg-transparent pl-0.5 font-mono text-xs text-neutral-900 focus:outline-none"
+                          />
+                        </div>
+                        <button
+                          type="submit"
+                          aria-label="Simpan URL kustom"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-blue-700 text-white hover:bg-blue-800"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingSlugId(null)}
+                          aria-label="Batal ubah URL"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-neutral-300 text-neutral-600 hover:bg-neutral-100"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <span className="font-mono text-neutral-600">/b/{fb.slug}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTitleId(null);
+                            setEditingSlugId(fb.id);
+                            setDraftSlug(fb.slug);
+                            setErrorMsg(null);
+                          }}
+                          aria-label={`Ubah URL kustom ${fb.slug}`}
+                          title="Ubah URL kustom"
+                          className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-blue-700 hover:bg-blue-50"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          <span>Ubah URL</span>
+                        </button>
+                      </span>
+                    )}
                     <span aria-hidden="true">·</span>
                     <span>{visLabel[fb.visibilitas]}</span>
                     <span aria-hidden="true">·</span>

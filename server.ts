@@ -1124,8 +1124,8 @@ async function startServer() {
   app.post('/api/admin/claim', requireAuth, rateLimitMiddleware('admin-claim', 10, 60_000), (req: AuthedRequest, res) => {
     const { passcode } = req.body as { passcode?: string };
     const cleanPass = String(passcode || '').trim();
-    if (cleanPass.length < 6) {
-      res.status(400).json({ error: 'Kata sandi admin minimal 6 karakter.' });
+    if (!cleanPass) {
+      res.status(400).json({ error: 'Kata sandi admin wajib diisi.' });
       return;
     }
 
@@ -1140,6 +1140,11 @@ async function startServer() {
       req.user!.peran = 'admin';
       saveDb();
       res.json({ user: toPublicUser(req.user!) });
+      return;
+    }
+
+    if (!db.adminPasscodeHash && cleanPass.length < 6) {
+      res.status(400).json({ error: 'Kata sandi admin minimal 6 karakter.' });
       return;
     }
 
